@@ -8,3 +8,5 @@ __pycache__/
 .Python
 env/
 .env
+data/raw/ir_*.csv
+data/raw/*.zip
