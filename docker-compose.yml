@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16
-    container_name: ai-irctc-postgres
+    container_name: rail-delay-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME}

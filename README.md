@@ -1,116 +1,101 @@
-# AI IRCTC 🚆
+# RailDelay AI
 
-> **Predicting Indian Railway Train Delays & PNR Waitlist Confirmation using Machine Learning**
+**Indian Railway Train Delay Prediction, PostgreSQL Data Engineering & Power BI Analytics**
+
+> *Disclaimer: This is an independent, non-commercial educational and portfolio project. It is not affiliated with, endorsed by, or connected to Indian Railways or IRCTC.*
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
-f:\AI_IRCTC\
-├── data\
-│   ├── raw\            ← Downloaded Kaggle datasets (CSV)
-│   └── processed\      ← Feature-engineered, model-ready data
-├── notebooks\
-│   ├── 01_eda.ipynb              ← Exploratory Data Analysis
-│   ├── 02_feature_eng.ipynb      ← Feature engineering walkthrough
-│   └── 03_model_train.ipynb      ← Model training & comparison
-├── src\
-│   ├── download_data.py    ← Kaggle dataset downloader
-│   ├── data_loader.py      ← Load & validate datasets
-│   ├── features.py         ← Feature engineering pipeline
-│   ├── train_model.py      ← Train delay model (XGBoost/LightGBM)
-│   └── pnr_model.py        ← PNR confirmation model
-├── models\                 ← Saved .pkl model files
-├── reports\figures\        ← EDA plots, confusion matrices, charts
+RailDelay-AI/
+├── app.py                   ← Streamlit dashboard & live delay predictor
+├── docker-compose.yml       ← Local PostgreSQL 16 service (reads from .env)
+├── .env.example             ← Template for database credentials (copy to .env)
+├── data/
+│   └── raw/                 ← Raw CSV datasets (large ir_*.csv files gitignored)
+├── docs/
+│   └── powerbi_guide.md     ← Step-by-step Power BI Desktop dashboard guide
+├── models/
+│   └── delay_model.pkl      ← Trained LightGBM delay classifier (ROC-AUC 0.9257)
+├── notebooks/
+│   └── 01_eda.ipynb         ← Exploratory Data Analysis template
+├── reports/figures/         ← Saved EDA & model evaluation plots
+├── sql/
+│   └── views.sql            ← PostgreSQL analytics views (zone, season, month, train type)
+├── src/
+│   ├── download_data.py     ← Kaggle dataset downloader
+│   ├── data_loader.py       ← Raw CSV loader & validation helpers
+│   ├── features.py          ← Feature engineering helpers
+│   ├── train_model.py       ← Delay model training script
+│   ├── pnr_model.py         ← PNR confirmation model training script
+│   └── etl.py               ← Chunked ETL pipeline (ir_train.csv → PostgreSQL)
 ├── requirements.txt
 └── README.md
 ```
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
-### 1. Install dependencies
+### 1. Install Python dependencies
 ```bash
 pip install -r requirements.txt
 ```
 
-### 2. Set up Kaggle API credentials
-1. Go to [kaggle.com](https://kaggle.com) → Account → **Create New API Token**
-2. Save `kaggle.json` to `C:\Users\<you>\.kaggle\kaggle.json`
-
-### 3. Download datasets
+### 2. Run the Streamlit app
 ```bash
-python src/download_data.py
-```
-
-### 4. Run EDA
-```bash
-jupyter lab notebooks/01_eda.ipynb
-```
-
-### 5. Train the delay model
-```bash
-python src/train_model.py
-```
-
-### 6. Train the PNR confirmation model
-```bash
-python src/pnr_model.py
+streamlit run app.py
 ```
 
 ---
 
-## 📊 Datasets Used
+## Data Engineering Layer (PostgreSQL + ETL + SQL Views)
 
-| Model | Dataset | Records | Source |
-|---|---|---|---|
-| **Train Delay** | Indian Railways: Predict Train Delay | 1.5M | Kaggle Competition |
-| **PNR Confirm** | ML-Powered PNR Confirmation Predictor | 30K | Kaggle Dataset |
-| **Timetables** | IRCTC-TrainInfo | Full schedule | Kaggle Dataset |
+### 1. Configure database credentials (kept out of Git)
+Copy `.env.example` to `.env` and set your own password (`.env` is in `.gitignore`):
+```bash
+cp .env.example .env
+```
 
----
+### 2. Start PostgreSQL with Docker
+```bash
+docker compose up -d
+```
 
-## 🎯 Model Targets
+### 3. Place the Kaggle dataset in `data/raw/`
+Download and extract the `indian-railways-predict-train-delay` dataset (`ir_train.csv`, 1,500,000 rows) into `data/raw/`.
 
-| Task | Metric | Baseline | Target |
-|---|---|---|---|
-| Train Delay (>15 min late) | ROC-AUC | — | **> 0.80** |
-| PNR Confirmation | Accuracy | 67.1% (IRCTC official) | **> 70%** |
-| PNR Confirmation | ROC-AUC | 0.75 (IRCTC official) | **> 0.80** |
+### 4. Run the ETL script
+```bash
+python src/etl.py
+```
+This reads `data/raw/ir_train.csv` in 100,000-row chunks, cleans whitespace/dates/ranges, deduplicates `journey_id`, bulk-loads the `train_journeys` table using PostgreSQL `COPY`, and creates indexes on `zone`, `season`, `(year, month)`, and `train_type`.
 
----
+### 5. Create the SQL analytics views
+```bash
+docker exec -i rail-delay-postgres psql -U postgres -d rail_delay < sql/views.sql
+```
+*(Re-run this command if you re-run `src/etl.py`, since `etl.py` recreates `train_journeys` with `CASCADE`.)*
 
-## 🔑 Key Features
-
-**Delay Model:** train type, zone, season, fog flag, holiday week, delay propagation lag, route congestion, weather condition, station category, rolling stock age
-
-**PNR Model:** waitlist number, WL ratio, days to departure, quota type, travel class, train type, booking-to-journey gap, historical confirmation rate
-
----
-
-## ⚙️ Tech Stack
-
-- **Python 3.12** — Core
-- **pandas / numpy** — Data wrangling
-- **scikit-learn** — Preprocessing, baseline models
-- **XGBoost / LightGBM** — Primary classifiers
-- **matplotlib / seaborn** — Visualizations
-- **Jupyter Lab** — EDA notebooks
-- **joblib** — Model serialization
-- **Kaggle API** — Dataset download
+Views created in PostgreSQL:
+- `vw_delay_by_zone` — Delay rate and average delay across 16 railway zones
+- `vw_delay_by_season` — Delay rate, fog risk, and monsoon counts across 6 seasons
+- `vw_delay_by_month` — Monthly delay trend across `2018–2024` (`month_start_date` for chronological sorting)
+- `vw_delay_by_train_type` — Delay rate, average distance, and LHB coach % across 15 train types
 
 ---
 
-## 📈 Reports
+## Power BI Dashboard
 
-After training, check `reports/figures/` for:
-- `cm_xgboost.png` / `cm_lightgbm.png` — Confusion matrices
-- `feat_importance_xgboost.png` — Top 20 features
-- `model_comparison.png` — Accuracy / AUC / F1 bar chart
-- `pnr_baseline_comparison.png` — vs IRCTC official baseline
+Follow [docs/powerbi_guide.md](docs/powerbi_guide.md) to connect Power BI Desktop (on Windows or a Windows Virtual PC) to the 4 PostgreSQL views in **Import** mode, configure chronological month sorting, add weighted DAX measures, and verify your KPIs (`1,500,000` journeys, `71.89%` delay rate, `97.73 min` average delay).
 
 ---
 
-*Built with ❤️ for the AI IRCTC research project. March 2026.*
+## Tech Stack
+
+- **Python 3.12** — ETL & ML pipeline (`pandas`, `numpy`, `scikit-learn`, `lightgbm`, `psycopg2-binary`, `python-dotenv`)
+- **Streamlit & Plotly** — Interactive web app (`app.py`)
+- **PostgreSQL 16 (Docker)** — Relational storage & analytical SQL views
+- **Power BI Desktop** — Executive BI dashboard connected to PostgreSQL views
